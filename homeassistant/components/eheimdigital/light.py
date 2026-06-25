@@ -4,7 +4,7 @@ from typing import Any, override
 
 from eheimdigital.classic_led_ctrl import EheimDigitalClassicLEDControl
 from eheimdigital.device import EheimDigitalDevice
-from eheimdigital.types import LightMode
+from eheimdigital.types import EheimDigitalDataMissingError, LightMode
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
@@ -40,17 +40,23 @@ async def async_setup_entry(
         device_address: dict[str, EheimDigitalDevice],
     ) -> None:
         """Set up the light entities for one or multiple devices."""
-        entities: list[EheimDigitalClassicLEDControlLight] = []
+        entities: list[LightEntity] = []
         for device in device_address.values():
             if isinstance(device, EheimDigitalClassicLEDControl):
-                for channel in range(2):
-                    if len(device.tankconfig[channel]) > 0:
+                has_channel = False
+                for channel, channel_config in enumerate(device.tankconfig):
+                    if len(channel_config) > 0:
+                        has_channel = True
                         entities.append(
                             EheimDigitalClassicLEDControlLight(
                                 coordinator, device, channel
                             )
                         )
                         coordinator.known_devices.add(device.mac_address)
+                if has_channel:
+                    entities.append(
+                        EheimDigitalClassicLEDControlMasterLight(coordinator, device)
+                    )
 
         async_add_entities(entities)
 
@@ -121,4 +127,74 @@ class EheimDigitalClassicLEDControlLight(
             EFFECT_DAYCL_MODE
             if self._device.light_mode == LightMode.DAYCL_MODE
             else EFFECT_OFF
+        )
+
+
+class EheimDigitalClassicLEDControlMasterLight(
+    EheimDigitalEntity[EheimDigitalClassicLEDControl], LightEntity
+):
+    """Represent a master light controlling the brightness of all channels at once."""
+
+    _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+    _attr_color_mode = ColorMode.BRIGHTNESS
+    _attr_translation_key = "master"
+
+    def __init__(
+        self,
+        coordinator: EheimDigitalUpdateCoordinator,
+        device: EheimDigitalClassicLEDControl,
+    ) -> None:
+        """Initialize an EHEIM Digital master light entity."""
+        super().__init__(coordinator, device)
+        self._attr_unique_id = f"{self._device_address}_master"
+        self._async_update_attrs()
+
+    def _active_levels(self) -> list[int]:
+        """Return the light levels of all active channels."""
+        try:
+            return [level for level in self._device.light_level if level is not None]
+        except EheimDigitalDataMissingError:
+            return []
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the entity is available."""
+        try:
+            has_data = any(level is not None for level in self._device.light_level)
+        except EheimDigitalDataMissingError:
+            return False
+        return super().available and has_data
+
+    @exception_handler
+    @override
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Set the brightness of all channels at once."""
+        if ATTR_BRIGHTNESS in kwargs:
+            value = int(brightness_to_value(BRIGHTNESS_SCALE, kwargs[ATTR_BRIGHTNESS]))
+        else:
+            value = BRIGHTNESS_SCALE[1]
+        for channel, channel_config in enumerate(self._device.tankconfig):
+            if len(channel_config) > 0:
+                await self._device.turn_on(value, channel)
+
+    @exception_handler
+    @override
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Turn off all channels."""
+        for channel, channel_config in enumerate(self._device.tankconfig):
+            if len(channel_config) > 0:
+                await self._device.turn_off(channel)
+
+    @override
+    def _async_update_attrs(self) -> None:
+        levels = self._active_levels()
+        if not levels:
+            self._attr_is_on = None
+            self._attr_brightness = None
+            return
+        max_level = max(levels)
+        self._attr_is_on = max_level > 0
+        self._attr_brightness = (
+            value_to_brightness(BRIGHTNESS_SCALE, max_level) if max_level > 0 else 0
         )

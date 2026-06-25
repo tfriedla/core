@@ -57,6 +57,12 @@
         "state": {
           "off": "mdi:pump-off"
         }
+      },
+      "auto_mode": {
+        "default": "mdi:weather-sunny",
+        "state": {
+          "off": "mdi:hand-back-right"
+        }
       }
     },
     "time": {
@@ -65,6 +71,14 @@
       },
       "night_start_time": {
         "default": "mdi:moon-waning-crescent"
+      }
+    },
+    "light": {
+      "master": {
+        "default": "mdi:brightness-7",
+        "state": {
+          "off": "mdi:brightness-5"
+        }
       }
     }
   }

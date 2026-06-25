@@ -221,6 +221,55 @@ async def test_turn_on_brightness(
     assert calls[2][1][0]["currentValues"][1] == expected_dim_value
 
 
+@pytest.mark.parametrize(
+    ("service", "extra_data", "initial_values", "expected_values"),
+    [
+        (SERVICE_TURN_ON, {ATTR_BRIGHTNESS: 128}, [0, 0], [50, 50]),
+        (SERVICE_TURN_OFF, {}, [40, 60], [0, 0]),
+    ],
+)
+async def test_master_light(
+    hass: HomeAssistant,
+    eheimdigital_hub_mock: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    classic_led_ctrl_mock: EheimDigitalClassicLEDControl,
+    service: str,
+    extra_data: dict[str, int],
+    initial_values: list[int],
+    expected_values: list[int],
+) -> None:
+    """Test the master light controls the brightness of all channels at once."""
+    classic_led_ctrl_mock.tankconfig = [["CLASSIC_DAYLIGHT"], ["CLASSIC_DAYLIGHT"]]
+    classic_led_ctrl_mock.ccv["currentValues"] = initial_values
+    classic_led_ctrl_mock.clock["mode"] = "MAN_MODE"
+
+    await init_integration(hass, mock_config_entry)
+
+    await eheimdigital_hub_mock.call_args.kwargs["device_found_callback"](
+        "00:00:00:00:00:01", EheimDeviceType.VERSION_EHEIM_CLASSIC_LED_CTRL_PLUS_E
+    )
+    await hass.async_block_till_done()
+
+    await hass.services.async_call(
+        LIGHT_DOMAIN,
+        service,
+        {
+            ATTR_ENTITY_ID: (
+                "light.mock_aquarium_mock_classicledcontrol_e_brightness_all_channels"
+            ),
+            **extra_data,
+        },
+        blocking=True,
+    )
+
+    calls = [
+        call
+        for call in classic_led_ctrl_mock.hub.mock_calls
+        if call[0] == "send_packet"
+    ]
+    assert calls[-1][1][0]["currentValues"] == expected_values
+
+
 async def test_turn_on_effect(
     hass: HomeAssistant,
     eheimdigital_hub_mock: MagicMock,

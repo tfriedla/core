@@ -66,6 +66,9 @@
             }
           }
         }
+      },
+      "master": {
+        "name": "Brightness (all channels)"
       }
     },
     "number": {
@@ -169,6 +172,9 @@
       }
     },
     "switch": {
+      "auto_mode": {
+        "name": "Automatic mode"
+      },
       "booster": {
         "name": "Booster"
       },

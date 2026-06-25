@@ -2,6 +2,8 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from eheimdigital.classic_led_ctrl import EheimDigitalClassicLEDControl
+from eheimdigital.types import EheimDeviceType
 import pytest
 from syrupy.assertion import SnapshotAssertion
 
@@ -95,6 +97,45 @@ async def test_turn_on_off(
 
     calls = [call for call in device.hub.mock_calls if call[0] == "send_packet"]
     assert calls[-1][1][0][property_name] == int(active)
+
+
+@pytest.mark.parametrize(
+    ("service", "expected_title"),
+    [(SERVICE_TURN_ON, "DAYCL_MODE"), (SERVICE_TURN_OFF, "MAN_MODE")],
+)
+async def test_auto_mode_switch(
+    hass: HomeAssistant,
+    eheimdigital_hub_mock: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    classic_led_ctrl_mock: EheimDigitalClassicLEDControl,
+    service: str,
+    expected_title: str,
+) -> None:
+    """Test toggling the automatic mode switch of an LED control."""
+    await init_integration(hass, mock_config_entry)
+
+    await eheimdigital_hub_mock.call_args.kwargs["device_found_callback"](
+        "00:00:00:00:00:01", EheimDeviceType.VERSION_EHEIM_CLASSIC_LED_CTRL_PLUS_E
+    )
+    await hass.async_block_till_done()
+
+    await hass.services.async_call(
+        SWITCH_DOMAIN,
+        service,
+        {
+            ATTR_ENTITY_ID: (
+                "switch.mock_aquarium_mock_classicledcontrol_e_automatic_mode"
+            )
+        },
+        blocking=True,
+    )
+
+    calls = [
+        call
+        for call in classic_led_ctrl_mock.hub.mock_calls
+        if call[0] == "send_packet"
+    ]
+    assert calls[-1][1][0]["title"] == expected_title
 
 
 @pytest.mark.usefixtures("classic_vario_mock", "filter_mock")

@@ -4,10 +4,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, override
 
+from eheimdigital.classic_led_ctrl import EheimDigitalClassicLEDControl
 from eheimdigital.classic_vario import EheimDigitalClassicVario
 from eheimdigital.device import EheimDigitalDevice
 from eheimdigital.filter import EheimDigitalFilter
 from eheimdigital.reeflex import EheimDigitalReeflexUV
+from eheimdigital.types import EheimDigitalDataMissingError, LightMode
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
@@ -88,6 +90,10 @@ async def async_setup_entry(
                     )
                     for description in REEFLEX_DESCRIPTIONS
                 )
+            if isinstance(device, EheimDigitalClassicLEDControl):
+                entities.append(
+                    EheimDigitalLEDControlAutoModeSwitch(coordinator, device)
+                )
 
         async_add_entities(entities)
 
@@ -161,3 +167,48 @@ class EheimDigitalFilterSwitch(
     @override
     def _async_update_attrs(self) -> None:
         self._attr_is_on = self._device.is_active
+
+
+class EheimDigitalLEDControlAutoModeSwitch(
+    EheimDigitalEntity[EheimDigitalClassicLEDControl], SwitchEntity
+):
+    """Switch between daycycle (automatic) and manual mode of an LED control."""
+
+    _attr_translation_key = "auto_mode"
+
+    def __init__(
+        self,
+        coordinator: EheimDigitalUpdateCoordinator,
+        device: EheimDigitalClassicLEDControl,
+    ) -> None:
+        """Initialize an EHEIM Digital LED control auto mode switch entity."""
+        super().__init__(coordinator, device)
+        self._attr_unique_id = f"{device.mac_address}_auto_mode"
+        self._async_update_attrs()
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the entity is available."""
+        try:
+            self._device.light_mode  # noqa: B018
+        except EheimDigitalDataMissingError:
+            return False
+        return super().available
+
+    @override
+    @exception_handler
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._device.set_light_mode(LightMode.DAYCL_MODE)
+
+    @override
+    @exception_handler
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._device.set_light_mode(LightMode.MAN_MODE)
+
+    @override
+    def _async_update_attrs(self) -> None:
+        try:
+            self._attr_is_on = self._device.light_mode == LightMode.DAYCL_MODE
+        except EheimDigitalDataMissingError:
+            self._attr_is_on = None
